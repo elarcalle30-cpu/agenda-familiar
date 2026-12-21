@@ -106,6 +106,18 @@ textarea.in{resize:vertical}
 @keyframes up{from{transform:translateY(100%)}to{transform:none}}
 @keyframes fade{from{opacity:0}}
 .center{display:grid;place-items:center;min-height:60vh}
+.wdays .chip.on{background:var(--p);border-color:var(--p);color:#fff}
+.mc{background:#f8fafc;border:1px solid var(--ln);border-radius:14px;padding:8px}
+.mch{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.mch b::first-letter{text-transform:uppercase}
+.mch .arrow{width:36px;height:36px;font-size:20px}
+.mcg{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+.mcg .wd{font-size:12px;color:var(--mut);font-weight:800;padding:2px 0}
+.mcd{height:40px;border-radius:10px;font-size:15px;background:#fff}
+.mcd.out{color:#cbd5e1;background:transparent}
+.mcd.hoy{outline:2px solid var(--p-soft);color:var(--p);font-weight:800}
+.mcd.on{background:var(--p);color:#fff;font-weight:800}
+#fRes{margin-top:8px;font-size:13px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -365,8 +377,23 @@ function abrirTarea(t) {
     <h2>${nueva ? 'Nueva tarea' : 'Tarea'}</h2>
     <label class="f">¿Qué hay que hacer?</label>
     <input class="in" id="fT" maxlength="200" placeholder="Ej.: Pagar la pensión del colegio" value="${esc(v.titulo)}">
-    <label class="f">Fecha</label>
-    <input class="in" type="date" id="fF" value="${esc(v.fecha)}">
+    <div id="fFW"><label class="f">Fecha</label>
+    <input class="in" type="date" id="fF" value="${esc(v.fecha)}"></div>
+    ${nueva ? `<label class="f">Repetir</label>
+      <select class="in" id="fR">
+        <option value="">No se repite</option>
+        <option value="fechas">Elegir fechas específicas</option>
+        <option value="dias">Ciertos días de la semana</option>
+        <option value="diaria">Todos los días</option>
+        <option value="laborables">De lunes a viernes</option>
+        <option value="semanal">Cada semana</option>
+        <option value="mensual">Cada mes</option></select>
+      <div id="fDiasW" style="display:none"><label class="f">¿Qué días?</label>
+        <div class="selchips wdays">${[[1,'Lun'],[2,'Mar'],[3,'Mié'],[4,'Jue'],[5,'Vie'],[6,'Sáb'],[0,'Dom']].map(([n,l]) =>
+          `<button class="chip" data-wd="${n}">${l}</button>`).join('')}</div></div>
+      <div id="fHaW" style="display:none"><label class="f">Repetir hasta</label><input class="in" type="date" id="fHa"></div>
+      <div id="fFechasW" style="display:none"><label class="f">Toca los días en el calendario</label><div id="fCal"></div></div>
+      <div class="hint" id="fRes"></div>` : ''}
     <div class="row">
       <div><label class="f">Hora inicio</label><input class="in" type="time" id="fH1" value="${esc(v.hora_inicio)}"></div>
       <div><label class="f">Hora fin</label><input class="in" type="time" id="fH2" value="${esc(v.hora_fin)}"></div>
@@ -380,12 +407,6 @@ function abrirTarea(t) {
       `<button class="chip ${per.has(p.nombre) ? 'on' : ''}" style="--c:${esc(p.color)}" data-per="${esc(p.nombre)}">${esc(p.nombre)}</button>`).join('')}</div>
     <label class="f">Notas</label>
     <textarea class="in" id="fN" rows="3" placeholder="Detalles, montos, qué llevar…">${esc(v.notas)}</textarea>
-    ${nueva ? `<label class="f">Repetir</label>
-      <select class="in" id="fR">
-        <option value="">No se repite</option><option value="diaria">Todos los días</option>
-        <option value="laborables">De lunes a viernes</option><option value="semanal">Cada semana</option>
-        <option value="mensual">Cada mes</option></select>
-      <div id="fHaW" style="display:none"><label class="f">Repetir hasta</label><input class="in" type="date" id="fHa"></div>` : ''}
     <button class="btn" id="fSave">${nueva ? 'Guardar tarea' : 'Guardar cambios'}</button>
     ${nueva ? '' : `<button class="btn green" id="fDone">${hecha(v) ? '↺ Marcar como pendiente' : '✓ Marcar como hecha'}</button>`}
     ${!nueva && admin ? '<button class="btn danger" id="fDel">Eliminar</button>' : ''}
@@ -401,11 +422,56 @@ function abrirTarea(t) {
     $('#fC').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.cat === cat)); };
   $('#fP').onclick = e => { const b = e.target.closest('[data-per]'); if (!b) return;
     const n = b.dataset.per; per.has(n) ? per.delete(n) : per.add(n); b.classList.toggle('on', per.has(n)); };
+  const fechasSel = new Set(), diasSel = new Set();
+  let mesCal = (v.fecha || hoy()).slice(0, 7);
+  const pintarCal = () => {
+    const [y, m] = mesCal.split('-').map(Number);
+    const primero = `${mesCal}-01`, ultimo = d2s(new Date(y, m, 0)), h = hoy();
+    let html = `<div class="mc"><div class="mch"><button type="button" class="arrow" data-mc="-1">‹</button>
+      <b>${MESES[m - 1]} ${y}</b><button type="button" class="arrow" data-mc="1">›</button></div><div class="mcg">` +
+      ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<span class="wd">${x}</span>`).join('');
+    let f = lunes(primero);
+    while (f <= ultimo || s2d(f).getDay() !== 1) {
+      const fuera = f.slice(0, 7) !== mesCal;
+      html += `<button type="button" class="mcd ${fuera ? 'out' : ''} ${f === h ? 'hoy' : ''} ${fechasSel.has(f) ? 'on' : ''}" data-d="${f}">${s2d(f).getDate()}</button>`;
+      f = addD(f, 1);
+    }
+    $('#fCal').innerHTML = html + '</div></div>';
+  };
+  const resumen = () => {
+    const rep = $('#fR').value; let txt = '';
+    if (rep) {
+      const fs = genFechas($('#fF').value || hoy(), rep, $('#fHa').value, { fechas: [...fechasSel], dias: [...diasSel] });
+      if (fs.length) txt = `Se crearán <b>${fs.length}</b> tarea${fs.length === 1 ? '' : 's'}: ` +
+        fs.slice(0, 8).map(fCorta).join(', ') + (fs.length > 8 ? '…' : '');
+      else if (rep === 'fechas') txt = 'Aún no has elegido fechas.';
+    }
+    $('#fRes').innerHTML = txt;
+  };
   if (nueva) {
     $('#fR').onchange = () => {
-      const on = !!$('#fR').value; $('#fHaW').style.display = on ? '' : 'none';
-      if (on && !$('#fHa').value) $('#fHa').value = addD($('#fF').value || hoy(), $('#fR').value === 'mensual' ? 365 : 30);
+      const rep = $('#fR').value;
+      $('#fHaW').style.display = rep && rep !== 'fechas' ? '' : 'none';
+      $('#fDiasW').style.display = rep === 'dias' ? '' : 'none';
+      $('#fFechasW').style.display = rep === 'fechas' ? '' : 'none';
+      $('#fFW').style.display = rep === 'fechas' ? 'none' : '';
+      if (rep && rep !== 'fechas' && !$('#fHa').value) $('#fHa').value = addD($('#fF').value || hoy(), rep === 'mensual' ? 365 : 30);
+      if (rep === 'dias' && !diasSel.size) { const wd = s2d($('#fF').value || hoy()).getDay(); diasSel.add(wd);
+        $('#fDiasW').querySelectorAll('[data-wd]').forEach(b => b.classList.toggle('on', diasSel.has(+b.dataset.wd))); }
+      if (rep === 'fechas') { if (!fechasSel.size && $('#fF').value) fechasSel.add($('#fF').value); mesCal = ($('#fF').value || hoy()).slice(0, 7); pintarCal(); }
+      resumen();
     };
+    $('#fDiasW').onclick = e => { const b = e.target.closest('[data-wd]'); if (!b) return;
+      const n = +b.dataset.wd; diasSel.has(n) ? diasSel.delete(n) : diasSel.add(n); b.classList.toggle('on', diasSel.has(n)); resumen(); };
+    $('#fCal').onclick = e => {
+      const nav = e.target.closest('[data-mc]');
+      if (nav) { const [y, m] = mesCal.split('-').map(Number); const d = new Date(y, m - 1 + (+nav.dataset.mc), 1);
+        mesCal = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; return pintarCal(); }
+      const b = e.target.closest('[data-d]'); if (!b) return;
+      const f = b.dataset.d; fechasSel.has(f) ? fechasSel.delete(f) : fechasSel.add(f);
+      b.classList.toggle('on', fechasSel.has(f)); resumen();
+    };
+    $('#fHa').onchange = resumen; $('#fF').onchange = resumen;
   }
 
   $('#fSave').onclick = async () => {
@@ -413,8 +479,10 @@ function abrirTarea(t) {
       id: t && t.id, titulo: $('#fT').value.trim(), fecha: $('#fF').value,
       hora_inicio: $('#fH1').value, hora_fin: $('#fH2').value, categoria: cat,
       intervinientes: S.meta.personas.map(p => p.nombre).filter(n => per.has(n)), notas: $('#fN').value.trim(),
-      repetir: nueva ? $('#fR').value : '', hasta: nueva ? $('#fHa').value : ''
+      repetir: nueva ? $('#fR').value : '', hasta: nueva ? $('#fHa').value : '',
+      fechas: [...fechasSel].sort(), dias: [...diasSel]
     };
+    if (tarea.repetir === 'fechas' && tarea.fechas.length) tarea.fecha = tarea.fechas[0];
     const err = validar(tarea); if (err) return toast(err);
     let alcance = 'una';
     if (t && t.serie_id) {
@@ -444,7 +512,10 @@ function validar(t) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(t.fecha)) return 'Elige una fecha.';
   if (t.hora_fin && !t.hora_inicio) return 'Pon también la hora de inicio.';
   if (t.hora_inicio && t.hora_fin && t.hora_fin < t.hora_inicio) return 'La hora de fin es antes que la de inicio.';
+  if (t.repetir === 'fechas') return t.fechas.length ? '' : 'Toca al menos una fecha en el calendario.';
+  if (t.repetir === 'dias' && !t.dias.length) return 'Elige al menos un día de la semana.';
   if (t.repetir && (!t.hasta || t.hasta < t.fecha)) return 'Indica hasta cuándo se repite.';
+  if (t.repetir && !genFechas(t.fecha, t.repetir, t.hasta, t).length) return 'Con esa repetición no queda ninguna fecha.';
   return '';
 }
 
@@ -593,12 +664,16 @@ function demoSemilla() {
     ]
   };
 }
-function demoFechas(f, rep, hasta) {
+function genFechas(f, rep, hasta, extra = {}) {
+  if (rep === 'fechas') return [...new Set(extra.fechas || [])].sort().slice(0, 400);
   if (!rep) return [f];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(hasta || '') || hasta < f) return [];
+  const dias = (extra.dias || []).map(Number);
   const out = [], dia = s2d(f).getDate(); let d = s2d(f), i = 0; const fin = s2d(hasta);
   while (d <= fin && out.length < 400) {
     const wd = d.getDay();
-    if (rep !== 'laborables' || (wd >= 1 && wd <= 5)) out.push(d2s(d));
+    const vale = rep === 'laborables' ? (wd >= 1 && wd <= 5) : rep === 'dias' ? dias.includes(wd) : true;
+    if (vale) out.push(d2s(d));
     if (rep === 'mensual') { i++; d = s2d(f); d.setMonth(d.getMonth() + i); if (d.getDate() !== dia) d.setDate(0); }
     else d.setDate(d.getDate() + (rep === 'semanal' ? 7 : 1));
   }
@@ -620,7 +695,7 @@ function demoRun(b) {
     case 'login': return { ok: true, usuario: u.usuario, rol: u.rol, meta: db.meta };
     case 'listar': return salida();
     case 'crear': {
-      const fs = demoFechas(b.tarea.fecha, b.tarea.repetir, b.tarea.hasta), serie = fs.length > 1 ? uid() : '';
+      const fs = genFechas(b.tarea.fecha, b.tarea.repetir, b.tarea.hasta, b.tarea), serie = fs.length > 1 ? uid() : '';
       fs.forEach(f => db.tareas.push({ ...campos(b.tarea), id: uid(), fecha: f, estado: 'pendiente', serie_id: serie, creado_por: u.usuario, creado_en: ahora, modificado_por: '', modificado_en: '', completado_por: '', completado_en: '', evento_id: '' }));
       guardar(); return salida();
     }

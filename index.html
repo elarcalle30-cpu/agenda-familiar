@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#0f766e">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <title>Agenda Familiar</title>
 <style>
 :root{--p:#0f766e;--p-soft:#ccfbf1;--bg:#f1f5f9;--card:#fff;--tx:#0f172a;--mut:#64748b;--ln:#e2e8f0;--red:#dc2626;--r:14px;--sb:env(safe-area-inset-bottom,0px)}
@@ -509,7 +509,7 @@ async function pantallaLogin() {
   S.user = null;
   const app = document.getElementById('app');
   app.innerHTML = `<div class="login">
-    <img src="icon-192.png" alt="" onerror="this.style.display='none'">
+    <img src="icon.svg" alt="" onerror="this.style.display='none'">
     <h1>Agenda Familiar</h1><p>Tareas y pendientes de la casa</p>
     ${DEMO ? '<div class="demo" style="border-radius:10px;margin-bottom:10px">Demostración · PIN: Papá 1111 · Mamá 2222 · Tatiana 3333</div>' : ''}
     <label class="f">¿Quién eres?</label>

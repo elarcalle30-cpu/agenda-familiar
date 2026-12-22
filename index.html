@@ -107,6 +107,10 @@ textarea.in{resize:vertical}
 @keyframes fade{from{opacity:0}}
 .center{display:grid;place-items:center;min-height:60vh}
 .wdays .chip.on{background:var(--p);border-color:var(--p);color:#fff}
+.vis .chip.on{background:#e0f2fe;border-color:#7dd3fc;color:#075985}
+.vis .chip:not(.on){background:#fee2e2;border-color:#fca5a5;color:#991b1b;text-decoration:line-through}
+.ro{display:flex;gap:12px;align-items:flex-start;padding:10px 2px;border-bottom:1px solid var(--ln);font-size:16px}
+.ro>span{width:24px;text-align:center;flex:none}
 .mc{background:#f8fafc;border:1px solid var(--ln);border-radius:14px;padding:8px}
 .mch{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
 .mch b::first-letter{text-transform:uppercase}
@@ -198,6 +202,9 @@ const porHora = (a, b) => (a.hora_inicio || '').localeCompare(b.hora_inicio || '
 const porFecha = (a, b) => a.fecha.localeCompare(b.fecha) || porHora(a, b);
 const delDia = f => S.tareas.filter(t => t.fecha === f && visible(t)).sort(porHora);
 const hecha = t => t.estado === 'completada';
+const esAdmin = () => S.rol === 'admin';
+const esLector = () => S.rol === 'lector';
+const noAdmins = () => (S.meta.usuarios || []).filter(u => u.rol !== 'admin').map(u => u.usuario);
 
 /* ---------- Render principal ---------- */
 function render() {
@@ -220,7 +227,7 @@ function render() {
         `<button class="chip ${S.persona === p.nombre ? 'on' : ''}" style="--c:${esc(p.color)}" data-act="persona" data-p="${esc(p.nombre)}">${esc(p.nombre)}</button>`).join('')}
     </nav>
     <main>${vistas[S.vista]()}</main>
-    <button class="fab" data-act="new" aria-label="Nueva tarea">+</button>
+    ${esLector() ? '' : '<button class="fab" data-act="new" aria-label="Nueva tarea">+</button>'}
     <nav class="tabs">
       ${[['hoy', '📅', 'Día'], ['semana', '🗓️', 'Semana'], ['mes', '📆', 'Mes'], ['pend', '📋', 'Pendientes']].map(([v, i, l]) =>
         `<button class="${S.vista === v ? 'on' : ''}" data-act="tab" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}
@@ -241,7 +248,7 @@ function card(t, conFecha) {
         ${conFecha ? `<span class="${late ? 'late' : ''}">${esc(fCorta(t.fecha))}</span>` : ''}
         <span>🕑 ${esc(hora)}</span>
         ${t.categoria ? `<span>${esc(t.categoria)}</span>` : ''}
-        ${t.notas ? '<span>📝 nota</span>' : ''}${t.serie_id ? '<span>🔁</span>' : ''}
+        ${t.notas ? '<span>📝 nota</span>' : ''}${t.serie_id ? '<span>🔁</span>' : ''}${esAdmin() && lista(t.oculto_para).length ? '<span title="Oculta para algunos">🔒</span>' : ''}
       </div>
       ${ppl ? `<div class="people">${ppl}</div>` : ''}
     </div></div>`;
@@ -368,8 +375,24 @@ function toast(msg) {
 }
 
 /* ---------- Formulario de tarea ---------- */
+function verTarea(t) {
+  const cat = catDe(t.categoria);
+  const hora = t.hora_inicio ? t.hora_inicio + (t.hora_fin ? ' – ' + t.hora_fin : '') : 'Todo el día';
+  const ppl = lista(t.intervinientes).map(p => `<span class="pp" style="--c:${esc(colorP(p))}">${esc(p)}</span>`).join('');
+  hojaEmergente(`<h2>${cat.icono ? esc(cat.icono) + ' ' : ''}${esc(t.titulo)}</h2>
+    <div class="ro"><span>📅</span>${esc(fLarga(t.fecha))}</div>
+    <div class="ro"><span>🕑</span>${esc(hora)}</div>
+    ${t.categoria ? `<div class="ro"><span>🏷️</span>${esc(t.categoria)}</div>` : ''}
+    ${ppl ? `<div class="ro"><span>👥</span><div class="people" style="margin:0">${ppl}</div></div>` : ''}
+    ${t.notas ? `<div class="ro"><span>📝</span><div style="white-space:pre-wrap">${esc(t.notas)}</div></div>` : ''}
+    <div class="ro"><span>${hecha(t) ? '✅' : '⏳'}</span>${hecha(t) ? 'Hecha' + (t.completado_por ? ' por ' + esc(t.completado_por) : '') : 'Pendiente'}</div>
+    <div class="info">Solo lectura · registrada por ${esc(t.creado_por || '—')}</div>`);
+}
+
 function abrirTarea(t) {
+  if (t && esLector()) return verTarea(t);
   const nueva = !t, admin = S.rol === 'admin';
+  const ocultos = new Set(lista(t ? t.oculto_para : ''));
   const v = t || { titulo: '', fecha: S.vista === 'pend' ? hoy() : S.fecha, hora_inicio: '', hora_fin: '', categoria: '', intervinientes: '', notas: '' };
   const per = new Set(lista(v.intervinientes));
   let cat = v.categoria;
@@ -407,6 +430,10 @@ function abrirTarea(t) {
       `<button class="chip ${per.has(p.nombre) ? 'on' : ''}" style="--c:${esc(p.color)}" data-per="${esc(p.nombre)}">${esc(p.nombre)}</button>`).join('')}</div>
     <label class="f">Notas</label>
     <textarea class="in" id="fN" rows="3" placeholder="Detalles, montos, qué llevar…">${esc(v.notas)}</textarea>
+    ${admin && noAdmins().length ? `<label class="f">¿Quién puede verla? <small style="font-weight:500">(los administradores siempre la ven)</small></label>
+      <div class="selchips vis" id="fV">${noAdmins().map(n =>
+        `<button class="chip ${ocultos.has(n) ? '' : 'on'}" data-vis="${esc(n)}">${ocultos.has(n) ? '🚫' : '👁️'} ${esc(n)}</button>`).join('')}</div>
+      <div class="hint" id="fVh"></div>` : ''}
     <button class="btn" id="fSave">${nueva ? 'Guardar tarea' : 'Guardar cambios'}</button>
     ${nueva ? '' : `<button class="btn green" id="fDone">${hecha(v) ? '↺ Marcar como pendiente' : '✓ Marcar como hecha'}</button>`}
     ${!nueva && admin ? '<button class="btn danger" id="fDel">Eliminar</button>' : ''}
@@ -414,9 +441,15 @@ function abrirTarea(t) {
       Registrada por <b>${esc(v.creado_por || '—')}</b>${v.creado_en ? ' el ' + esc(v.creado_en) : ''}
       ${v.modificado_por ? `<br>Último cambio: <b>${esc(v.modificado_por)}</b> (${esc(v.modificado_en)})` : ''}
       ${hecha(v) ? `<br>Hecha por <b>${esc(v.completado_por)}</b> (${esc(v.completado_en)})` : ''}
-      ${v.serie_id ? '<br>🔁 Forma parte de una tarea repetida' : ''}</div>`}`);
+      ${v.serie_id ? '<br>🔁 Forma parte de una tarea repetida' : ''}
+      ${admin && lista(v.oculto_para).length ? `<br>🔒 Oculta para: <b>${esc(lista(v.oculto_para).join(', '))}</b>` : ''}</div>`}`);
   const $ = s => o.el.querySelector(s);
 
+  const pintarVis = () => { if (!$('#fVh')) return;
+    $('#fVh').textContent = ocultos.size ? '🔒 Oculta para: ' + [...ocultos].join(', ') : 'Visible para todos.'; };
+  if ($('#fV')) { pintarVis(); $('#fV').onclick = e => { const b = e.target.closest('[data-vis]'); if (!b) return;
+    const n = b.dataset.vis; ocultos.has(n) ? ocultos.delete(n) : ocultos.add(n);
+    b.classList.toggle('on', !ocultos.has(n)); b.textContent = (ocultos.has(n) ? '🚫 ' : '👁️ ') + n; pintarVis(); }; }
   $('#fC').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return;
     cat = cat === b.dataset.cat ? '' : b.dataset.cat;
     $('#fC').querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.cat === cat)); };
@@ -480,7 +513,7 @@ function abrirTarea(t) {
       hora_inicio: $('#fH1').value, hora_fin: $('#fH2').value, categoria: cat,
       intervinientes: S.meta.personas.map(p => p.nombre).filter(n => per.has(n)), notas: $('#fN').value.trim(),
       repetir: nueva ? $('#fR').value : '', hasta: nueva ? $('#fHa').value : '',
-      fechas: [...fechasSel].sort(), dias: [...diasSel]
+      fechas: [...fechasSel].sort(), dias: [...diasSel], oculto_para: [...ocultos]
     };
     if (tarea.repetir === 'fechas' && tarea.fechas.length) tarea.fecha = tarea.fechas[0];
     const err = validar(tarea); if (err) return toast(err);
@@ -532,7 +565,7 @@ async function alternar(id) {
 function abrirMenu() {
   const o = hojaEmergente(`
     <h2>${esc(S.user)}</h2>
-    <div class="hint" style="font-size:14px;margin-bottom:8px">${S.rol === 'admin' ? 'Administrador: puede agregar, editar y eliminar' : 'Colaborador: puede agregar, editar y marcar tareas (no eliminar)'}</div>
+    <div class="hint" style="font-size:14px;margin-bottom:8px">${{ admin: 'Administrador: puede agregar, editar, eliminar y decidir quién ve cada tarea', lector: 'Solo lectura: puede ver las tareas que le comparten' }[S.rol] || 'Colaborador: puede agregar, editar y marcar tareas (no eliminar)'}</div>
     <button class="menu-item" data-m="refresh"><span>⟳</span>Actualizar ahora</button>
     <button class="menu-item" data-m="instalar"><span>📲</span>Cómo instalar en el celular</button>
     ${DEMO ? '<button class="menu-item" data-m="reset"><span>♻️</span>Reiniciar datos de demostración</button>' : ''}
@@ -565,9 +598,9 @@ document.addEventListener('click', e => {
     case 'hoy': S.fecha = hoy(); render(); break;
     case 'goday': S.fecha = el.dataset.f; S.vista = 'hoy'; window.scrollTo(0, 0); render(); break;
     case 'sel': S.fecha = el.dataset.f; render(); break;
-    case 'toggle': alternar(id); break;
+    case 'toggle': if (esLector()) toast('Tu usuario es solo de lectura.'); else alternar(id); break;
     case 'open': abrirTarea(S.tareas.find(x => x.id === id)); break;
-    case 'new': abrirTarea(null); break;
+    case 'new': if (!esLector()) abrirTarea(null); break;
     case 'refresh': refresh(); break;
     case 'menu': abrirMenu(); break;
   }
@@ -645,8 +678,9 @@ function demoSemilla() {
     serie_id: '', creado_por: 'Mamá', creado_en: h + ' 08:00', modificado_por: '', modificado_en: '',
     completado_por: estado === 'completada' ? 'Tatiana' : '', completado_en: '', evento_id: '' });
   return {
-    usuarios: [{ usuario: 'Papá', pin: '1111', rol: 'admin' }, { usuario: 'Mamá', pin: '2222', rol: 'admin' }, { usuario: 'Tatiana', pin: '3333', rol: 'colaborador' }],
+    usuarios: [{ usuario: 'Papá', pin: '1111', rol: 'admin' }, { usuario: 'Mamá', pin: '2222', rol: 'admin' }, { usuario: 'Tatiana', pin: '3333', rol: 'colaborador' }, { usuario: 'Invitado', pin: '4444', rol: 'lector' }],
     meta: {
+      usuarios: [{ usuario: 'Papá', rol: 'admin' }, { usuario: 'Mamá', rol: 'admin' }, { usuario: 'Tatiana', rol: 'colaborador' }, { usuario: 'Invitado', rol: 'lector' }],
       personas: [['Papá', '#2563eb'], ['Mamá', '#db2777'], ['Hijo 1', '#16a34a'], ['Hijo 2', '#ea580c'], ['Tatiana', '#7c3aed'], ['Todos', '#475569']].map(([nombre, color]) => ({ nombre, color })),
       categorias: [['Casa', '#0ea5e9', '🏠'], ['Colegio', '#f59e0b', '🎒'], ['Salud', '#ef4444', '🩺'], ['Pagos', '#10b981', '💳'], ['Compras', '#8b5cf6', '🛒'], ['Deporte', '#22c55e', '⚽'], ['Otro', '#64748b', '📌']].map(([nombre, color, icono]) => ({ nombre, color, icono }))
     },
@@ -660,7 +694,8 @@ function demoSemilla() {
       t('Entrenamiento de fútbol', addD(h, 2), '16:00', 'Deporte', 'Hijo 1, Papá'),
       t('Control pediátrico', addD(h, 4), '09:30', 'Salud', 'Mamá, Hijo 2', 'Llevar carnet de vacunas'),
       t('Limpieza profunda de cocina', addD(h, 5), '', 'Casa', 'Tatiana'),
-      t('Reunión de padres', addD(h, 9), '18:00', 'Colegio', 'Papá, Mamá')
+      t('Reunión de padres', addD(h, 9), '18:00', 'Colegio', 'Papá, Mamá'),
+      Object.assign(t('Comprar regalo sorpresa', addD(h, 3), '', 'Compras', 'Papá, Mamá'), { oculto_para: 'Tatiana, Invitado' })
     ]
   };
 }
@@ -685,8 +720,10 @@ function demoRun(b) {
   const u = db.usuarios.find(x => x.usuario === b.usuario && x.pin === String(b.pin));
   if (!u) { const e = new Error('Usuario o PIN incorrecto.'); e.auth = true; throw e; }
   const n = new Date(), ahora = `${d2s(n)} ${pad(n.getHours())}:${pad(n.getMinutes())}`;
-  const salida = () => ({ ok: true, tareas: JSON.parse(JSON.stringify(db.tareas)), meta: db.meta });
-  const campos = t => ({ titulo: t.titulo, hora_inicio: t.hora_inicio || '', hora_fin: t.hora_inicio ? t.hora_fin || '' : '', categoria: t.categoria || '', intervinientes: lista(t.intervinientes).join(', '), notas: t.notas || '' });
+  const ve = x => u.rol === 'admin' || x.creado_por === u.usuario || !lista(x.oculto_para).includes(u.usuario);
+  const salida = () => ({ ok: true, tareas: JSON.parse(JSON.stringify(db.tareas.filter(ve))), meta: db.meta });
+  if (u.rol === 'lector' && !['login', 'listar'].includes(b.accion)) throw Object.assign(new Error('Tu usuario es solo de lectura.'), { srv: true });
+  const campos = (t, ant) => ({ oculto_para: u.rol === 'admin' ? lista(t.oculto_para).join(', ') : (ant ? ant.oculto_para || '' : ''), titulo: t.titulo, hora_inicio: t.hora_inicio || '', hora_fin: t.hora_inicio ? t.hora_fin || '' : '', categoria: t.categoria || '', intervinientes: lista(t.intervinientes).join(', '), notas: t.notas || '' });
   const objetivo = (id, alcance) => {
     const base = db.tareas.find(x => x.id === id); if (!base) throw Object.assign(new Error('La tarea ya no existe.'), { srv: true });
     return alcance === 'serie' && base.serie_id ? db.tareas.filter(x => x.serie_id === base.serie_id && x.fecha >= base.fecha) : [base];
@@ -700,7 +737,7 @@ function demoRun(b) {
       guardar(); return salida();
     }
     case 'editar': {
-      objetivo(b.tarea.id, b.alcance).forEach(x => { Object.assign(x, campos(b.tarea), { modificado_por: u.usuario, modificado_en: ahora }); if (x.id === b.tarea.id) x.fecha = b.tarea.fecha; });
+      objetivo(b.tarea.id, b.alcance).forEach(x => { Object.assign(x, campos(b.tarea, x), { modificado_por: u.usuario, modificado_en: ahora }); if (x.id === b.tarea.id) x.fecha = b.tarea.fecha; });
       guardar(); return salida();
     }
     case 'completar': {

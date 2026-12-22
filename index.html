@@ -106,6 +106,12 @@ textarea.in{resize:vertical}
 @keyframes up{from{transform:translateY(100%)}to{transform:none}}
 @keyframes fade{from{opacity:0}}
 .center{display:grid;place-items:center;min-height:60vh}
+.filters.cats{padding-top:0;border-bottom:1px solid var(--ln)}
+.filters.cats .chip{font-size:13px;padding:5px 11px}
+.searchbar{display:flex;align-items:center;gap:8px;background:#fff;padding:10px 14px;border-bottom:1px solid var(--ln)}
+.searchbar input{flex:1;min-width:0;border:1px solid var(--ln);border-radius:12px;padding:11px 12px;font-size:16px;background:#f8fafc}
+.searchbar input:focus{outline:2px solid var(--p);background:#fff}
+.searchbar button{width:38px;height:38px;border-radius:50%;background:#e2e8f0;font-size:15px}
 .wdays .chip.on{background:var(--p);border-color:var(--p);color:#fff}
 .vis .chip.on{background:#e0f2fe;border-color:#7dd3fc;color:#075985}
 .vis .chip:not(.on){background:#fee2e2;border-color:#fca5a5;color:#991b1b;text-decoration:line-through}
@@ -151,8 +157,8 @@ const d2s = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())
 const hoy = () => d2s(new Date());
 const addD = (s, n) => { const d = s2d(s); d.setDate(d.getDate() + n); return d2s(d); };
 const lunes = s => { const d = s2d(s); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d2s(d); };
-const fLarga = s => { const d = s2d(s); return `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`; };
-const fCorta = s => { const d = s2d(s); return `${DCORTO[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}`; };
+const fLarga = s => { const d = s2d(s); return `${DIAS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}` + (d.getFullYear() !== new Date().getFullYear() ? ` de ${d.getFullYear()}` : ''); };
+const fCorta = s => { const d = s2d(s); return `${DCORTO[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()].slice(0, 3)}` + (d.getFullYear() !== new Date().getFullYear() ? ` ${d.getFullYear()}` : ''); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const lista = s => (Array.isArray(s) ? s : String(s || '').split(',')).map(x => String(x).trim()).filter(Boolean);
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -161,7 +167,7 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 const S = {
   user: null, pin: null, rol: null,
   tareas: [], meta: { personas: [], categorias: [] },
-  vista: 'hoy', fecha: hoy(), persona: '', actualizado: null, cargando: false
+  vista: 'hoy', fecha: hoy(), persona: '', categoria: '', buscando: false, q: '', actualizado: null, cargando: false
 };
 
 /* ---------- Servidor ---------- */
@@ -197,7 +203,10 @@ function manejarError(e, avisar = true) {
 /* ---------- Utilidades de datos ---------- */
 const catDe = n => S.meta.categorias.find(c => c.nombre === n) || { nombre: n, color: '#94a3b8', icono: '' };
 const colorP = n => (S.meta.personas.find(p => p.nombre === n) || {}).color || '#64748b';
-const visible = t => !S.persona || lista(t.intervinientes).some(p => p === S.persona || p === 'Todos');
+const visible = t => (!S.persona || lista(t.intervinientes).some(p => p === S.persona || p === 'Todos')) &&
+  (!S.categoria || t.categoria === S.categoria);
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const MESES_C = m => MESES[m].charAt(0).toUpperCase() + MESES[m].slice(1);
 const porHora = (a, b) => (a.hora_inicio || '').localeCompare(b.hora_inicio || '') || a.titulo.localeCompare(b.titulo);
 const porFecha = (a, b) => a.fecha.localeCompare(b.fecha) || porHora(a, b);
 const delDia = f => S.tareas.filter(t => t.fecha === f && visible(t)).sort(porHora);
@@ -217,22 +226,56 @@ function render() {
   app.innerHTML = `
     <header class="top">
       <div class="ttl"><h1>Agenda Familiar</h1><div class="sync">${esc(sync)}</div></div>
+      <button class="iconbtn" data-act="buscar" aria-label="Buscar">🔍</button>
       <button class="iconbtn" data-act="refresh" aria-label="Actualizar">${S.cargando ? '<span class="spin"></span>' : '⟳'}</button>
       <button class="avatar" data-act="menu" aria-label="Menú">${esc(ini)}</button>
     </header>
     ${DEMO ? '<div class="demo">Modo demostración · los datos solo se guardan en este equipo</div>' : ''}
+    ${S.buscando ? `<div class="searchbar"><span>🔍</span><input id="q" type="search" placeholder="Buscar tareas, notas, personas…" value="${esc(S.q)}" autocomplete="off"><button data-act="cerrarBusq" aria-label="Cerrar búsqueda">✕</button></div>` : ''}
     <nav class="filters">
       <button class="chip ${!S.persona ? 'on' : ''}" data-act="persona" data-p="">Todos</button>
       ${S.meta.personas.filter(p => p.nombre !== 'Todos').map(p =>
         `<button class="chip ${S.persona === p.nombre ? 'on' : ''}" style="--c:${esc(p.color)}" data-act="persona" data-p="${esc(p.nombre)}">${esc(p.nombre)}</button>`).join('')}
     </nav>
-    <main>${vistas[S.vista]()}</main>
+    <nav class="filters cats">
+      <button class="chip ${!S.categoria ? 'on' : ''}" data-act="categoria" data-c="">🏷️ Todas</button>
+      ${S.meta.categorias.map(c =>
+        `<button class="chip ${S.categoria === c.nombre ? 'on' : ''}" style="--c:${esc(c.color)}" data-act="categoria" data-c="${esc(c.nombre)}">${esc(c.icono)} ${esc(c.nombre)}</button>`).join('')}
+    </nav>
+    <main>${S.buscando ? vistaBusqueda() : vistas[S.vista]()}</main>
     ${esLector() ? '' : '<button class="fab" data-act="new" aria-label="Nueva tarea">+</button>'}
     <nav class="tabs">
       ${[['hoy', '📅', 'Día'], ['semana', '🗓️', 'Semana'], ['mes', '📆', 'Mes'], ['pend', '📋', 'Pendientes']].map(([v, i, l]) =>
-        `<button class="${S.vista === v ? 'on' : ''}" data-act="tab" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}
+        `<button class="${S.vista === v && !S.buscando ? 'on' : ''}" data-act="tab" data-v="${v}"><span>${i}</span>${l}</button>`).join('')}
     </nav>`;
   window.scrollTo(0, sc);
+  const q = document.getElementById('q');
+  if (q) {
+    q.oninput = () => { S.q = q.value; document.querySelector('main').innerHTML = vistaBusqueda(); };
+    if (S.enfocar) { q.focus(); S.enfocar = false; }
+  }
+}
+
+function vistaBusqueda() {
+  const palabras = norm(S.q).split(/\s+/).filter(Boolean);
+  if (!palabras.length && !S.categoria && !S.persona)
+    return vacio('Escribe una palabra (por ejemplo "pensión", "dentista" o un nombre)<br>o elige una categoría arriba.', '🔍');
+  const ts = S.tareas.filter(t => visible(t) && palabras.every(p =>
+    norm([t.titulo, t.notas, t.categoria, t.intervinientes].join(' ')).includes(p))).sort(porFecha);
+  const filtro = [S.q && `"${esc(S.q)}"`, S.categoria && esc(S.categoria), S.persona && esc(S.persona)].filter(Boolean).join(' · ');
+  if (!ts.length) return vacio(`No encontré tareas para ${filtro}.`, '🤷');
+  const h = hoy(), prox = ts.filter(t => t.fecha >= h), pas = ts.filter(t => t.fecha < h).reverse();
+  const porMes = arr => { let out = '', mes = '';
+    arr.forEach(t => { const m = t.fecha.slice(0, 7); if (m !== mes) { mes = m; const d = s2d(t.fecha);
+      out += `<div class="sec">${MESES_C(d.getMonth())} ${d.getFullYear()}</div>`; } out += card(t, true); });
+    return out; };
+  return `<div class="ptxt" style="margin:2px 2px 4px">${ts.length} resultado${ts.length === 1 ? '' : 's'} · ${filtro}</div>` +
+    (prox.length ? `<div class="sec" style="color:var(--p)">Próximas (${prox.length})</div>` + porMes(prox) : '') +
+    (pas.length ? `<div class="sec" style="margin-top:24px">Pasadas (${pas.length})</div>` + porMes(pas) : '');
+}
+
+function irADia(f) {
+  S.buscando = false; S.vista = 'hoy'; S.fecha = f; window.scrollTo(0, 0); render();
 }
 
 function card(t, conFecha) {
@@ -379,14 +422,16 @@ function verTarea(t) {
   const cat = catDe(t.categoria);
   const hora = t.hora_inicio ? t.hora_inicio + (t.hora_fin ? ' – ' + t.hora_fin : '') : 'Todo el día';
   const ppl = lista(t.intervinientes).map(p => `<span class="pp" style="--c:${esc(colorP(p))}">${esc(p)}</span>`).join('');
-  hojaEmergente(`<h2>${cat.icono ? esc(cat.icono) + ' ' : ''}${esc(t.titulo)}</h2>
+  const o = hojaEmergente(`<h2>${cat.icono ? esc(cat.icono) + ' ' : ''}${esc(t.titulo)}</h2>
     <div class="ro"><span>📅</span>${esc(fLarga(t.fecha))}</div>
     <div class="ro"><span>🕑</span>${esc(hora)}</div>
     ${t.categoria ? `<div class="ro"><span>🏷️</span>${esc(t.categoria)}</div>` : ''}
     ${ppl ? `<div class="ro"><span>👥</span><div class="people" style="margin:0">${ppl}</div></div>` : ''}
     ${t.notas ? `<div class="ro"><span>📝</span><div style="white-space:pre-wrap">${esc(t.notas)}</div></div>` : ''}
     <div class="ro"><span>${hecha(t) ? '✅' : '⏳'}</span>${hecha(t) ? 'Hecha' + (t.completado_por ? ' por ' + esc(t.completado_por) : '') : 'Pendiente'}</div>
+    <button class="btn gray" id="fGo">📅 Ir a ese día</button>
     <div class="info">Solo lectura · registrada por ${esc(t.creado_por || '—')}</div>`);
+  o.el.querySelector('#fGo').onclick = () => { o.cerrar(); irADia(t.fecha); };
 }
 
 function abrirTarea(t) {
@@ -437,6 +482,7 @@ function abrirTarea(t) {
     <button class="btn" id="fSave">${nueva ? 'Guardar tarea' : 'Guardar cambios'}</button>
     ${nueva ? '' : `<button class="btn green" id="fDone">${hecha(v) ? '↺ Marcar como pendiente' : '✓ Marcar como hecha'}</button>`}
     ${!nueva && admin ? '<button class="btn danger" id="fDel">Eliminar</button>' : ''}
+    ${nueva ? '' : '<button class="btn gray" id="fGo">📅 Ir a ese día</button>'}
     ${nueva ? '' : `<div class="info">
       Registrada por <b>${esc(v.creado_por || '—')}</b>${v.creado_en ? ' el ' + esc(v.creado_en) : ''}
       ${v.modificado_por ? `<br>Último cambio: <b>${esc(v.modificado_por)}</b> (${esc(v.modificado_en)})` : ''}
@@ -529,6 +575,7 @@ function abrirTarea(t) {
     } catch (e) { manejarError(e); b.disabled = false; b.textContent = nueva ? 'Guardar tarea' : 'Guardar cambios'; }
   };
   if (!nueva) $('#fDone').onclick = () => { o.cerrar(); alternar(t.id); };
+  if (!nueva) $('#fGo').onclick = () => { o.cerrar(); irADia(t.fecha); };
   if (!nueva && admin) $('#fDel').onclick = async () => {
     const alcance = t.serie_id
       ? await elegir('Eliminar tarea repetida', [['una', 'Eliminar solo esta', 'danger'], ['serie', 'Eliminar esta y las siguientes', 'danger']])
@@ -587,8 +634,11 @@ document.addEventListener('click', e => {
   const act = el.dataset.act, card = el.closest('[data-id]'), id = card && card.dataset.id;
   const paso = { hoy: 1, semana: 7 }[S.vista];
   switch (act) {
-    case 'tab': S.vista = el.dataset.v; window.scrollTo(0, 0); render(); break;
+    case 'tab': S.vista = el.dataset.v; S.buscando = false; window.scrollTo(0, 0); render(); break;
     case 'persona': S.persona = el.dataset.p; render(); break;
+    case 'categoria': S.categoria = el.dataset.c; render(); break;
+    case 'buscar': S.buscando = !S.buscando; S.enfocar = S.buscando; window.scrollTo(0, 0); render(); break;
+    case 'cerrarBusq': S.buscando = false; S.q = ''; render(); break;
     case 'prev': case 'next': {
       const dir = act === 'next' ? 1 : -1;
       if (S.vista === 'mes') { const d = s2d(S.fecha); S.fecha = d2s(new Date(d.getFullYear(), d.getMonth() + dir, 1)); }
@@ -649,7 +699,7 @@ async function pantallaLogin() {
 
 function cerrarSesion() {
   LS.del('af_sesion'); LS.del('af_cache');
-  Object.assign(S, { user: null, pin: null, rol: null, tareas: [], persona: '' });
+  Object.assign(S, { user: null, pin: null, rol: null, tareas: [], persona: '', categoria: '', buscando: false, q: '' });
   pila.slice().forEach(o => o.cerrar(true));
   pantallaLogin();
 }

@@ -107,6 +107,13 @@ textarea.in{resize:vertical}
 @keyframes fade{from{opacity:0}}
 .center{display:grid;place-items:center;min-height:60vh}
 .filters.cats{padding-top:0;border-bottom:1px solid var(--ln)}
+.fbanner{background:#fff;border-radius:var(--r);border-left:5px solid var(--c);padding:10px 12px;margin:0 0 12px;box-shadow:0 1px 2px rgba(15,23,42,.06)}
+.fbt{font-size:14px;margin-bottom:8px}
+.fchips,.fbacts{display:flex;flex-wrap:wrap;gap:6px}
+.fbacts{margin-top:8px}
+.fchip{font-size:13px;padding:6px 11px;border-radius:999px;border:1px solid var(--c);color:var(--tx);background:#fff;font-weight:600}
+.fchip.on{background:var(--c);color:#fff}
+.fchip.link{border-color:var(--ln);color:var(--mut);font-weight:600}
 .filters.cats .chip{font-size:13px;padding:5px 11px}
 .searchbar{display:flex;align-items:center;gap:8px;background:#fff;padding:10px 14px;border-bottom:1px solid var(--ln)}
 .searchbar input{flex:1;min-width:0;border:1px solid var(--ln);border-radius:12px;padding:11px 12px;font-size:16px;background:#f8fafc}
@@ -274,6 +281,17 @@ function vistaBusqueda() {
     (pas.length ? `<div class="sec" style="margin-top:24px">Pasadas (${pas.length})</div>` + porMes(pas) : '');
 }
 
+/* Si en el día/semana/mes que se ve no hay nada del filtro, salta a la próxima fecha que sí tenga */
+function saltarSiVacio() {
+  if (S.buscando || S.vista === 'pend' || (!S.categoria && !S.persona)) return;
+  let ini = S.fecha, fin = S.fecha;
+  if (S.vista === 'semana') { ini = lunes(S.fecha); fin = addD(ini, 6); }
+  if (S.vista === 'mes') { const d = s2d(S.fecha); ini = d2s(new Date(d.getFullYear(), d.getMonth(), 1)); fin = d2s(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
+  if (S.tareas.some(t => visible(t) && t.fecha >= ini && t.fecha <= fin)) return;
+  const prox = S.tareas.filter(t => visible(t) && !hecha(t) && t.fecha >= hoy()).sort(porFecha)[0];
+  if (prox) { S.fecha = prox.fecha; toast('Saltando a ' + fLarga(prox.fecha)); }
+}
+
 function irADia(f) {
   S.buscando = false; S.vista = 'hoy'; S.fecha = f; window.scrollTo(0, 0); render();
 }
@@ -303,11 +321,34 @@ const navHtml = (titulo, sub, mostrarHoy) => `<div class="nav">
   <div class="mid"><b>${esc(titulo)}</b>${sub ? `<div class="ptxt">${sub}</div>` : ''}${mostrarHoy ? '<button class="today-btn" data-act="hoy">Ir a hoy</button>' : ''}</div>
   <button class="arrow" data-act="next" aria-label="Siguiente">›</button></div>`;
 
+/* Recuadro con las fechas donde sí hay tareas del filtro elegido (categoría y/o persona) */
+function bannerFiltro() {
+  if (!S.categoria && !S.persona) return '';
+  const cat = S.categoria ? catDe(S.categoria) : null;
+  const nombre = [cat && `${cat.icono ? cat.icono + ' ' : ''}${cat.nombre}`, S.persona].filter(Boolean).join(' · ');
+  const h = hoy();
+  const todas = S.tareas.filter(visible).sort(porFecha);
+  const fechas = [...new Set(todas.filter(t => t.fecha >= h && !hecha(t)).map(t => t.fecha))];
+  const ultima = todas.filter(t => t.fecha < h).map(t => t.fecha).pop();
+  const col = cat ? cat.color : 'var(--p)';
+  if (!fechas.length) return `<div class="fbanner" style="--c:${esc(col)}"><div class="fbt"><b>${esc(nombre)}</b>: no hay tareas pendientes próximas.</div>
+    ${ultima ? `<button class="fchip" data-act="saltar" data-f="${ultima}">Última: ${esc(fCorta(ultima))}</button>` : ''}
+    <button class="fchip link" data-act="limpiarFiltro">Quitar filtro ✕</button></div>`;
+  const n = todas.filter(t => t.fecha >= h && !hecha(t)).length;
+  return `<div class="fbanner" style="--c:${esc(col)}">
+    <div class="fbt"><b>${esc(nombre)}</b>: ${n} pendiente${n === 1 ? '' : 's'}. Toca una fecha para ir:</div>
+    <div class="fchips">${fechas.slice(0, 8).map(f =>
+      `<button class="fchip ${f === S.fecha ? 'on' : ''}" data-act="saltar" data-f="${f}">${esc(fCorta(f))}</button>`).join('')}
+      ${fechas.length > 8 ? `<button class="fchip link" data-act="verTodas">+${fechas.length - 8} más</button>` : ''}</div>
+    <div class="fbacts"><button class="fchip link" data-act="verTodas">📋 Ver todas en lista</button>
+      <button class="fchip link" data-act="limpiarFiltro">Quitar filtro ✕</button></div></div>`;
+}
+
 function vistaHoy() {
   const f = S.fecha, h = hoy();
   const ts = delDia(f), pend = ts.filter(t => !hecha(t)), ok = ts.filter(hecha);
   const etiqueta = f === h ? 'Hoy' : f === addD(h, 1) ? 'Mañana' : f === addD(h, -1) ? 'Ayer' : '';
-  let html = navHtml(fLarga(f), etiqueta, f !== h);
+  let html = bannerFiltro() + navHtml(fLarga(f), etiqueta, f !== h);
   if (ts.length) {
     const pct = Math.round(ok.length / ts.length * 100);
     html += `<div class="progress"><i style="width:${pct}%"></i></div><div class="ptxt">${ok.length} de ${ts.length} hechas</div>`;
@@ -326,8 +367,9 @@ function vistaSemana() {
   const a = s2d(ini), b = s2d(fin);
   const titulo = a.getMonth() === b.getMonth()
     ? `${a.getDate()} – ${b.getDate()} de ${MESES[b.getMonth()]}`
-    : `${a.getDate()} ${MESES[a.getMonth()].slice(0, 3)} – ${b.getDate()} ${MESES[b.getMonth()].slice(0, 3)}`;
-  let html = navHtml(titulo, '', !(h >= ini && h <= fin));
+    : `${a.getDate()} ${MESES[a.getMonth()].slice(0, 3)} – ${b.getDate()} ${MESES[b.getMonth()].slice(0, 3)}`
+  const tituloS = titulo + (b.getFullYear() !== new Date().getFullYear() ? ' de ' + b.getFullYear() : '');
+  let html = bannerFiltro() + navHtml(tituloS, '', !(h >= ini && h <= fin));
   for (let i = 0; i < 7; i++) {
     const f = addD(ini, i), ts = delDia(f), n = ts.filter(t => !hecha(t)).length;
     html += `<div class="day"><button class="dayh ${f === h ? 'hoy' : ''}" data-act="goday" data-f="${f}">
@@ -341,7 +383,7 @@ function vistaMes() {
   const sel = S.fecha, d = s2d(sel), h = hoy();
   const primero = d2s(new Date(d.getFullYear(), d.getMonth(), 1));
   const ultimo = d2s(new Date(d.getFullYear(), d.getMonth() + 1, 0));
-  let html = navHtml(`${MESES[d.getMonth()]} ${d.getFullYear()}`, '', !(h >= primero && h <= ultimo));
+  let html = bannerFiltro() + navHtml(`${MESES[d.getMonth()]} ${d.getFullYear()}`, '', !(h >= primero && h <= ultimo));
   html += '<div class="grid">' + ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="wd">${x}</div>`).join('');
   let f = lunes(primero);
   while (f <= ultimo || s2d(f).getDay() !== 1) {
@@ -635,8 +677,8 @@ document.addEventListener('click', e => {
   const paso = { hoy: 1, semana: 7 }[S.vista];
   switch (act) {
     case 'tab': S.vista = el.dataset.v; S.buscando = false; window.scrollTo(0, 0); render(); break;
-    case 'persona': S.persona = el.dataset.p; render(); break;
-    case 'categoria': S.categoria = el.dataset.c; render(); break;
+    case 'persona': S.persona = el.dataset.p; saltarSiVacio(); render(); break;
+    case 'categoria': S.categoria = el.dataset.c; saltarSiVacio(); render(); break;
     case 'buscar': S.buscando = !S.buscando; S.enfocar = S.buscando; window.scrollTo(0, 0); render(); break;
     case 'cerrarBusq': S.buscando = false; S.q = ''; render(); break;
     case 'prev': case 'next': {
@@ -648,6 +690,9 @@ document.addEventListener('click', e => {
     case 'hoy': S.fecha = hoy(); render(); break;
     case 'goday': S.fecha = el.dataset.f; S.vista = 'hoy'; window.scrollTo(0, 0); render(); break;
     case 'sel': S.fecha = el.dataset.f; render(); break;
+    case 'saltar': S.fecha = el.dataset.f; window.scrollTo(0, 0); render(); break;
+    case 'verTodas': S.buscando = true; S.q = ''; window.scrollTo(0, 0); render(); break;
+    case 'limpiarFiltro': S.categoria = ''; S.persona = ''; render(); break;
     case 'toggle': if (esLector()) toast('Tu usuario es solo de lectura.'); else alternar(id); break;
     case 'open': abrirTarea(S.tareas.find(x => x.id === id)); break;
     case 'new': if (!esLector()) abrirTarea(null); break;
